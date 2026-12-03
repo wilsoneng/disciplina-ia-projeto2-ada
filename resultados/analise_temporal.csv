@@ -1,0 +1,4 @@
+esquema,f1_macro,dp,obs
+CV StratifiedKFold embaralhada (COM vazamento temporal),0.4527281538241736,0.02687178561771916,Inflada por vizinhos de 30 min
+CV StratifiedGroupKFold por dia (SEM vazamento),0.39832049416971704,0.02050956254464653,Protocolo oficial do projeto
+Split estritamente cronologico 80/20 (futuro puro),0.2593843877968455,,Acuracia=0.343 nos ultimos 20% do tempo
