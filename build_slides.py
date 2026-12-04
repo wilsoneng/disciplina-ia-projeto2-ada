@@ -417,7 +417,7 @@ def build_slides():
     c.drawCentredString(W / 2, H * 0.34, "Wilson Estelito · Engenharia de Controle e Automação · POLI/UPE")
     c.setFont("Helvetica", 13.5)
     c.setFillColor(colors.HexColor("#CBD5E1"))
-    c.drawCentredString(W / 2, H * 0.26, "Colab (RODAR_BUSCAS = False): colab.research.google.com/github/wilsoneng/disciplina-ia-projeto2-ada/blob/main/P2_ADA_modoFalse.ipynb")
+    c.drawCentredString(W / 2, H * 0.26, "Colab (RODAR_BUSCAS = False): colab.research.google.com/github/wilsoneng/disciplina-ia-projeto2-ada/blob/main/P2_ADA.ipynb")
     c.drawCentredString(W / 2, H * 0.20, "Repositório e Dataset (v1): https://github.com/wilsoneng/disciplina-ia-projeto2-ada")
     c.showPage()
 

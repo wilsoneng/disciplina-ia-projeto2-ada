@@ -69,6 +69,8 @@ import numpy as np
 import pandas as pd
 import matplotlib
 import matplotlib.pyplot as plt
+from PIL import Image as PILImage
+from IPython.display import display, Image as IPyImage
 from matplotlib.patches import FancyBboxPatch
 from scipy.stats import loguniform
 from joblib import Parallel, delayed
@@ -166,8 +168,8 @@ def ler_csv(nome):
 def salvar_fig(nome):
     destino = os.path.join(PASTA_FIGURAS, nome + ".png")
     plt.savefig(destino, bbox_inches="tight", dpi=200)
-    plt.show()
     plt.close()
+    display(IPyImage(filename=destino))
 
 
 print(f"Python {{platform.python_version()}} | NumPy {{np.__version__}} | Pandas {{pd.__version__}}")
@@ -419,7 +421,7 @@ for fold, (tr_i, va_i) in enumerate(cv.split(X_tr, y_tr, g_tr), start=1):
 
 Encapsulamos todo o tratamento e a engenharia de atributos dentro de transformadores compativeis com `sklearn.pipeline.Pipeline`:
 - **`PreprocessadorADA`:** descarta identificadores, constantes e redundancias exatas; converte todos os niveis de preco em distancias percentuais relativas a `close_1h`; aprende limites de winsorizacao `[0,5%; 99,5%]` exclusivamente no `.fit()`; e, quando `usar_engenharia=True`, cria **9 atributos derivados** (ciclo horario `hora_sin`/`hora_cos`, `razao_pressao`, `spread_di`, `candle_body_pct`, `candle_range_pct`, `delta_rsi_30m`, `delta_cvd_30m`, `ret_passado_30m`).
-- **`ColumnTransformer`:** aplica `SimpleImputer(strategy='median', add_indicator=True)` + `StandardScaler()` nas numericas e `SimpleImputer(strategy='most_frequent')` + `OneHotEncoder(handle_unknown='ignore')` nas categoricas.
+- **`ColumnTransformer`:** aplica `SimpleImputer(strategy='median', add_indicator=True)` + `StandardScaler()` nas numericas e `SimpleImputer(strategy='most_frequent')` + `OneHotEncoder(handle_unknown='ignore')` nas 16 categoricas. Mesmo para regimes com ordem qualitativa (como `divergence_bias` e `oi_tendencia`), optou-se por codificacao *one-hot* porque a distancia entre niveis no mercado financeiro nao e necessariamente uniforme (Aula 11, slide 23), evitando impor linearidade artificial aos pesos da Regressao Logistica e da MLP.
 
 Ao final da secao, medimos o efeito dos novos atributos nos 3 modelos padrao na validacao cruzada de 5 dobras.
 """
@@ -1330,11 +1332,12 @@ if RODAR_BUSCAS:
     df_imp = pd.DataFrame({"atributo": nomes_imp, "importancia_rf": imps}).sort_values("importancia_rf", ascending=False)
     df_imp.to_csv(caminho_csv("importancia_atributos.csv"), index=False)
 else:
-    # Modo rapido (RODAR_BUSCAS = False): reajusta apenas o modelo vencedor no treino e carrega CSVs
-    t0 = time.perf_counter()
-    est_win = construir_estimador_ajustado(MODELO_ESCOLHIDO)
-    _ = criar_pipeline(clone(est_win), usar_engenharia=USAR_ENGENHARIA).fit(X_tr, y_tr)
-    print(f"Modelo vencedor ({MODELO_ESCOLHIDO}) reajustado no treino em {time.perf_counter() - t0:.2f}s (modo rapido).")
+    # Modo rapido (RODAR_BUSCAS = False): reajusta os tres modelos finais no treino e carrega CSVs publicos
+    t0_re = time.perf_counter()
+    for nome_m in MODELOS:
+        est_m = construir_estimador_ajustado(nome_m)
+        _ = criar_pipeline(clone(est_m), usar_engenharia=USAR_ENGENHARIA).fit(X_tr, y_tr)
+    print(f"Tres modelos finais ({', '.join(MODELOS)}) reajustados no treino em {time.perf_counter() - t0_re:.2f}s (modo rapido).")
     df_t1 = ler_csv("resultados_configuracoes.csv")
     df_pred_te = ler_csv("predicoes_teste.csv")
     df_por_classe = ler_csv("metricas_por_classe.csv")
@@ -1343,7 +1346,13 @@ else:
     df_imp = ler_csv("importancia_atributos.csv")
 
 print("\\n=== TABELA T1 — AVALIACAO FINAL NO TESTE (10 CONFIGURACOES) ===")
-display(df_t1[["modelo", "versao", "n_atributos", "f1_cv_media", "f1_cv_dp", "f1_macro_teste", "bal_acc_teste", "roc_auc_teste", "tempo_treino_s", "tempo_prev_ms"]].round(4))
+cols_t1_show = [
+    "modelo", "versao", "n_atributos", "f1_cv_media", "f1_cv_dp",
+    "f1_macro_teste", "acuracia_teste", "bal_acc_teste",
+    "precisao_macro_teste", "recall_macro_teste", "roc_auc_teste",
+    "brier_teste", "tempo_treino_s", "tempo_prev_ms"
+]
+display(df_t1[cols_t1_show].round(4))
 
 print("\\n=== METRICAS POR CLASSE DO MODELO ESCOLHIDO ===")
 display(df_por_classe.round(4))
@@ -1590,20 +1599,16 @@ print("Todas as figuras e tabelas foram geradas com sucesso em:", PASTA_FIGURAS,
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--modo-false", action="store_true", help="Gera versao com RODAR_BUSCAS=False")
+    parser.add_argument("--modo-true", action="store_true", help="Gera P2_ADA.ipynb com RODAR_BUSCAS=True")
     args = parser.parse_args()
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    if args.modo_false:
-        out_path = os.path.join(base_dir, "P2_ADA_modoFalse.ipynb")
-        nb = montar_celulas(rodar_buscas=False)
-    else:
-        out_path = os.path.join(base_dir, "P2_ADA.ipynb")
-        nb = montar_celulas(rodar_buscas=True)
+    out_path = os.path.join(base_dir, "P2_ADA.ipynb")
+    nb = montar_celulas(rodar_buscas=bool(args.modo_true))
 
     with open(out_path, "w", encoding="utf-8") as f:
         nbf.write(nb, f)
-    print(f"Notebook gerado com sucesso: {out_path} ({len(nb['cells'])} celulas)")
+    print(f"Notebook gerado com sucesso: {out_path} ({len(nb['cells'])} celulas, RODAR_BUSCAS={bool(args.modo_true)})")
 
 
 if __name__ == "__main__":

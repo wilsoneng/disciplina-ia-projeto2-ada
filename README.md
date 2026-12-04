@@ -6,9 +6,8 @@
 Comparação de modelos supervisionados (**Regressão Logística**, **Random Forest** e **MLP** frente ao baseline **DummyClassifier**) com **PCA** e **Algoritmo Genético** (Nested CV) na classificação direcional de curto prazo (`target_2h`: *Baixa*, *Neutro*, *Alta*, limiar `±0,5%`) da Cardano (`ADA/USDT`).
 
 ## Acesso Rápido (Google Colab)
-- **Notebook para reprodução rápida (`RODAR_BUSCAS = False`, ~15s):**  
-  `https://colab.research.google.com/github/wilsoneng/disciplina-ia-projeto2-ada/blob/main/P2_ADA_modoFalse.ipynb`
-- **Notebook completo (`RODAR_BUSCAS = True`, com todas as saídas salvas):** `P2_ADA.ipynb`
+- **Notebook oficial (`RODAR_BUSCAS = False` por padrão, ~25s; altere para `True` para reexecutar todas as buscas do zero):**  
+  `https://colab.research.google.com/github/wilsoneng/disciplina-ia-projeto2-ada/blob/main/P2_ADA.ipynb`
 
 ## Estrutura do Repositório
 - `data/ada_snapshots_v1.csv` — Dataset congelado (`2.417` instâncias × `102` colunas, coleta real a cada 30 min via APIs públicas Binance, BingX e Coinalyze entre `2026-10-03` e `2026-12-03`).
