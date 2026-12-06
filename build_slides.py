@@ -252,7 +252,7 @@ def build_slides():
     # Textos a esquerda com respiro confortavel do painel
     text_w = bw - 4.75 * inch
     c.setFillColor(C_MUTED)
-    c.setFont(FONT_SANS_B, 12.5)
+    c.setFont(FONT_SANS_B, 11.0)
     c.drawString(bx + 0.40 * inch, by + bh - 0.58 * inch, "Inteligência Artificial · Prof. Emmanuel Andrade · Projeto ML Ada Cardano (2026.2)")
 
     st_cap = ParagraphStyle("capv3", fontName=FONT_SERIF_B, fontSize=26.5, leading=33.5, textColor=C_NAVY)
