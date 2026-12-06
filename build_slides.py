@@ -1,428 +1,601 @@
 """Gera apresentacao de 9 slides de conteudo + Capa + Slide Final (11 paginas, 16:9 PDF)
-seguindo rigorosamente a Secao 11 do Edital do Projeto 2 (POLI/UPE · Prof. Emmanuel Andrade).
+no padrao visual editorial claro do V3 (POLI/UPE · Prof. Emmanuel Andrade).
 
 Saida: P2_Estelito_ADA_slides.pdf
 """
 
 import os
+import qrcode
 from reportlab.lib.units import inch
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Table, TableStyle, Paragraph
 from reportlab.lib.styles import ParagraphStyle
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from PIL import Image
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FIG_DIR = os.path.join(BASE_DIR, "figuras")
 OUT_PDF = os.path.join(BASE_DIR, "P2_Estelito_ADA_slides.pdf")
+QR_TMP = os.path.join(BASE_DIR, "qr_colab_tmp.png")
 
-# Dimensao widescreen 16:9 exata (13,33 x 7,5 pol.)
+URL_COLAB = "https://colab.research.google.com/github/wilsoneng/disciplina-ia-projeto2-ada/blob/main/P2_ADA.ipynb"
+URL_REPO = "github.com/wilsoneng/disciplina-ia-projeto2-ada"
+
+# Registrar fontes DejaVu (suporte completo a acentos e simbolos Unicode)
+FONT_SERIF_B = "DejaVuSerif-Bold"
+FONT_SANS = "DejaVuSans"
+FONT_SANS_B = "DejaVuSans-Bold"
+FONT_SANS_I = "DejaVuSans-Oblique"
+
+pdfmetrics.registerFont(TTFont(FONT_SERIF_B, "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"))
+pdfmetrics.registerFont(TTFont(FONT_SANS, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"))
+pdfmetrics.registerFont(TTFont(FONT_SANS_B, "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"))
+pdfmetrics.registerFont(TTFont(FONT_SANS_I, "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"))
+pdfmetrics.registerFontFamily(
+    "DejaVuSans", normal=FONT_SANS, bold=FONT_SANS_B, italic=FONT_SANS_I, boldItalic=FONT_SANS_B
+)
+
+# Dimensao widescreen 16:9 (13,333 x 7,5 pol.)
 W = 13.333 * inch
 H = 7.5 * inch
 
-# Paleta institucional POLI/UPE (alto contraste para projetor)
-C_BG = colors.HexColor("#FFFFFF")
-C_CARD = colors.HexColor("#F4F8FC")
-C_NAVY = colors.HexColor("#0A2540")
-C_BLUE = colors.HexColor("#004B87")
-C_CYAN = colors.HexColor("#0284C7")
-C_GREEN = colors.HexColor("#059669")
-C_ORANGE = colors.HexColor("#D55E00")
+# Paleta V3 (editorial claro de alto contraste)
+C_BG = colors.HexColor("#F7FAFC")
+C_WHITE = colors.HexColor("#FFFFFF")
+C_NAVY = colors.HexColor("#0F1E2E")
+C_GREEN = colors.HexColor("#006E5B")
 C_TEXT = colors.HexColor("#1E293B")
-C_MUTED = colors.HexColor("#52667A")
+C_MUTED = colors.HexColor("#475569")
 C_BORDER = colors.HexColor("#CBD5E1")
+C_ROW_ALT = colors.HexColor("#F8FAFC")
+
+
+def draw_tag_spaced(c, x, y, text, color=C_GREEN, size=10.5):
+    c.setFillColor(color)
+    c.setFont(FONT_SANS_B, size)
+    c.drawString(x, y, text.upper(), charSpace=1.6)
 
 
 def draw_header_footer(c, tag_secao, titulo, num_slide=None):
-    # Fundo limpo
     c.setFillColor(C_BG)
     c.rect(0, 0, W, H, stroke=0, fill=1)
 
-    # Faixa superior sutil
-    c.setFillColor(C_BLUE)
-    c.rect(0, H - 0.10 * inch, W, 0.10 * inch, stroke=0, fill=1)
+    draw_tag_spaced(c, 0.55 * inch, H - 0.50 * inch, tag_secao, C_GREEN, 10.5)
 
-    # Badge de secao
-    c.setFillColor(C_CYAN)
-    c.setFont("Helvetica-Bold", 11)
-    c.drawString(0.55 * inch, H - 0.48 * inch, tag_secao.upper())
-
-    # Titulo conclusivo (com quebra automatica via Paragraph)
     st_title = ParagraphStyle(
-        "t", fontName="Helvetica-Bold", fontSize=22, leading=26, textColor=C_NAVY
+        "tv3", fontName=FONT_SERIF_B, fontSize=23.5, leading=29, textColor=C_NAVY
     )
     p = Paragraph(titulo, st_title)
-    pw, ph = p.wrap(W - 1.1 * inch, 0.9 * inch)
-    p.drawOn(c, 0.55 * inch, H - 0.58 * inch - ph)
+    _, ph = p.wrap(W - 1.1 * inch, 1.05 * inch)
+    p.drawOn(c, 0.55 * inch, H - 0.62 * inch - ph)
 
-    # Linha divisoria
-    y_div = H - 0.68 * inch - ph
+    y_top = H - 0.72 * inch - ph
+
+    # Rodape limpo estilo V3
+    c.setFillColor(C_MUTED)
+    c.setFont(FONT_SANS, 10.5)
+    c.drawString(0.55 * inch, 0.28 * inch, "Projeto 2 · Inteligência Artificial · POLI/UPE")
+    if num_slide is not None:
+        c.setFont(FONT_SANS_B, 11)
+        c.setFillColor(C_NAVY)
+        c.drawRightString(W - 0.55 * inch, 0.28 * inch, f"{num_slide} / 9")
+
+    return y_top
+
+
+def draw_left_bar_card(c, x, y, w, h, tag, body, bar_color=C_GREEN, tag_size=10, body_size=13.5, title_big=None):
+    c.setFillColor(C_WHITE)
     c.setStrokeColor(C_BORDER)
     c.setLineWidth(1.0)
-    c.line(0.55 * inch, y_div, W - 0.55 * inch, y_div)
+    c.rect(x, y, w, h, stroke=1, fill=1)
 
-    # Rodape discreto e numerado
+    # Barra solida esquerda
+    c.setFillColor(bar_color)
+    c.rect(x, y, 0.09 * inch, h, stroke=0, fill=1)
+
+    cur_y = y + h - 0.24 * inch
+    if tag:
+        draw_tag_spaced(c, x + 0.26 * inch, cur_y - 0.08 * inch, tag, bar_color, tag_size)
+        cur_y -= 0.26 * inch
+
+    if title_big:
+        st_tb = ParagraphStyle("tb", fontName=FONT_SANS_B, fontSize=16, leading=20, textColor=C_NAVY)
+        ptb = Paragraph(title_big, st_tb)
+        _, ptbh = ptb.wrap(w - 0.48 * inch, h)
+        ptb.drawOn(c, x + 0.26 * inch, cur_y - ptbh)
+        cur_y -= (ptbh + 0.08 * inch)
+
+    st_b = ParagraphStyle("bv3", fontName=FONT_SANS, fontSize=body_size, leading=body_size * 1.38, textColor=C_TEXT)
+    pb = Paragraph(body, st_b)
+    _, pbh = pb.wrap(w - 0.48 * inch, max(0.3 * inch, cur_y - y - 0.12 * inch))
+    pb.drawOn(c, x + 0.26 * inch, cur_y - pbh)
+
+
+def draw_top_bar_card(c, x, y, w, h, tag, headline, body, bar_color=C_NAVY, tag_color=None, headline_size=16, body_size=13):
+    c.setFillColor(C_WHITE)
     c.setStrokeColor(C_BORDER)
-    c.setLineWidth(0.7)
-    c.line(0.55 * inch, 0.45 * inch, W - 0.55 * inch, 0.45 * inch)
-    c.setFillColor(C_MUTED)
-    c.setFont("Helvetica", 10)
-    c.drawString(0.55 * inch, 0.22 * inch, "POLI/UPE · Inteligência Artificial · Projeto 2 (ADA/USDT) · Wilson Estelito")
-    if num_slide is not None:
-        c.setFont("Helvetica-Bold", 11)
-        c.setFillColor(C_BLUE)
-        c.drawRightString(W - 0.55 * inch, 0.22 * inch, f"Slide {num_slide} / 9")
+    c.setLineWidth(1.0)
+    c.rect(x, y, w, h, stroke=1, fill=1)
 
-    return y_div
+    # Barra solida no topo
+    c.setFillColor(bar_color)
+    c.rect(x, y + h - 0.07 * inch, w, 0.07 * inch, stroke=0, fill=1)
+
+    cur_y = y + h - 0.28 * inch
+    t_col = tag_color if tag_color else (C_GREEN if bar_color == C_GREEN else C_MUTED)
+    draw_tag_spaced(c, x + 0.22 * inch, cur_y - 0.08 * inch, tag, t_col, 9.5)
+    cur_y -= 0.28 * inch
+
+    if headline:
+        st_h = ParagraphStyle("th", fontName=FONT_SANS_B, fontSize=headline_size, leading=headline_size * 1.25, textColor=C_NAVY)
+        ph = Paragraph(headline, st_h)
+        _, phh = ph.wrap(w - 0.44 * inch, h)
+        ph.drawOn(c, x + 0.22 * inch, cur_y - phh)
+        cur_y -= (phh + 0.10 * inch)
+
+    st_b = ParagraphStyle("tb2", fontName=FONT_SANS, fontSize=body_size, leading=body_size * 1.38, textColor=C_TEXT)
+    pb = Paragraph(body, st_b)
+    _, pbh = pb.wrap(w - 0.44 * inch, max(0.3 * inch, cur_y - y - 0.12 * inch))
+    pb.drawOn(c, x + 0.22 * inch, cur_y - pbh)
 
 
-def draw_image_fit(c, img_name, x, y, max_w, max_h, border=True):
+def draw_image_box(c, img_name, x, y, w, h):
+    # Caixa branca retangular estilo V3
+    c.setFillColor(C_WHITE)
+    c.setStrokeColor(C_BORDER)
+    c.setLineWidth(1.0)
+    c.rect(x, y, w, h, stroke=1, fill=1)
+
     path = os.path.join(FIG_DIR, img_name)
     im = Image.open(path)
     iw, ih = im.size
-    ratio = min(max_w / iw, max_h / ih)
+    pad = 0.10 * inch
+    avail_w = w - 2 * pad
+    avail_h = h - 2 * pad
+    ratio = min(avail_w / iw, avail_h / ih)
     dw, dh = iw * ratio, ih * ratio
-    ox = x + (max_w - dw) / 2.0
-    oy = y + (max_h - dh) / 2.0
-    if border:
-        c.setFillColor(colors.white)
-        c.setStrokeColor(C_BORDER)
-        c.setLineWidth(1.0)
-        c.roundRect(ox - 4, oy - 4, dw + 8, dh + 8, 6, stroke=1, fill=1)
+    ox = x + (w - dw) / 2.0
+    oy = y + (h - dh) / 2.0
     c.drawImage(path, ox, oy, width=dw, height=dh, preserveAspectRatio=True, mask="auto")
 
 
-def draw_bullets(c, itens, x, y_top, width, font_size=15, gap=14):
-    st = ParagraphStyle(
-        "b", fontName="Helvetica", fontSize=font_size, leading=font_size * 1.35, textColor=C_TEXT
-    )
-    y = y_top
-    for txt in itens:
-        p = Paragraph(f"<b><font color='#0284C7'>▸</font></b>  {txt}", st)
-        pw, ph = p.wrap(width, 3 * inch)
-        p.drawOn(c, x, y - ph)
-        y -= (ph + gap)
-    return y
-
-
-def draw_card(c, x, y, w, h, title, body, accent=C_BLUE):
-    c.setFillColor(C_CARD)
-    c.setStrokeColor(C_BORDER)
-    c.setLineWidth(1.0)
-    c.roundRect(x, y, w, h, 8, stroke=1, fill=1)
-    c.setFillColor(accent)
-    c.roundRect(x, y + h - 0.08 * inch, w, 0.08 * inch, 3, stroke=0, fill=1)
-
-    st_h = ParagraphStyle("ch", fontName="Helvetica-Bold", fontSize=14, leading=17, textColor=C_NAVY)
-    p_h = Paragraph(title, st_h)
-    _, ph = p_h.wrap(w - 0.36 * inch, 0.8 * inch)
-    p_h.drawOn(c, x + 0.18 * inch, y + h - 0.24 * inch - ph)
-
-    st_b = ParagraphStyle("cb", fontName="Helvetica", fontSize=13.5, leading=18, textColor=C_TEXT)
-    p_b = Paragraph(body, st_b)
-    _, pb = p_b.wrap(w - 0.36 * inch, h - ph - 0.4 * inch)
-    p_b.drawOn(c, x + 0.18 * inch, y + h - 0.34 * inch - ph - pb)
-
-
 def build_slides():
+    # Gerar QR Code temporario para o slide final
+    qr = qrcode.QRCode(box_size=8, border=1)
+    qr.add_data(URL_COLAB)
+    qr.make(fit=True)
+    img_qr = qr.make_image(fill_color="#0F1E2E", back_color="white")
+    img_qr.save(QR_TMP)
+
     c = canvas.Canvas(OUT_PDF, pagesize=(W, H))
     c.setTitle("Projeto 2 - IA - Classificacao Direcional ADA/USDT")
 
     # ==================================================================
-    # CAPA (0:30)
+    # CAPA (Estilo slide-01.jpg V3)
     # ==================================================================
-    c.setFillColor(C_NAVY)
+    c.setFillColor(C_BG)
     c.rect(0, 0, W, H, stroke=0, fill=1)
-    # Barra lateral azul vibrante
-    c.setFillColor(C_CYAN)
-    c.rect(0, 0, 0.28 * inch, H, stroke=0, fill=1)
 
-    c.setFillColor(colors.HexColor("#7DD3FC"))
-    c.setFont("Helvetica-Bold", 14)
-    c.drawString(0.85 * inch, H - 1.15 * inch, "UNIVERSIDADE DE PERNAMBUCO · ESCOLA POLITÉCNICA (POLI/UPE)")
-    c.setFont("Helvetica", 13)
-    c.setFillColor(colors.HexColor("#CBD5E1"))
-    c.drawString(0.85 * inch, H - 1.48 * inch, "Inteligência Artificial · Prof. Emmanuel Andrade · Projeto 2 (2026.2)")
+    draw_tag_spaced(c, 0.55 * inch, H - 0.72 * inch, "UNIVERSIDADE DE PERNAMBUCO · ESCOLA POLITÉCNICA (POLI/UPE)", C_GREEN, 11.5)
 
-    st_cap = ParagraphStyle("cap", fontName="Helvetica-Bold", fontSize=32, leading=39, textColor=colors.white)
+    # Caixa central branca com barra lateral verde
+    bx, by, bw, bh = 0.55 * inch, 1.55 * inch, W - 1.1 * inch, 4.75 * inch
+    c.setFillColor(C_WHITE)
+    c.setStrokeColor(C_BORDER)
+    c.setLineWidth(1.0)
+    c.rect(bx, by, bw, bh, stroke=1, fill=1)
+    c.setFillColor(C_GREEN)
+    c.rect(bx, by, 0.12 * inch, bh, stroke=0, fill=1)
+
+    c.setFillColor(C_MUTED)
+    c.setFont(FONT_SANS_B, 13)
+    c.drawString(bx + 0.42 * inch, by + bh - 0.62 * inch, "Inteligência Artificial · Prof. Emmanuel Andrade · Projeto 2 (2026.2)")
+
+    st_cap = ParagraphStyle("capv3", fontName=FONT_SERIF_B, fontSize=32, leading=40, textColor=C_NAVY)
     p_cap = Paragraph(
-        "Comparação de Modelos Supervisionados, PCA e Algoritmo Genético na Classificação Direcional de Curto Prazo da Cardano (ADA/USDT)",
+        "Comparação de Modelos Supervisionados, PCA e Algoritmo Genético na Classificação Direcional da Cardano (ADA/USDT)",
         st_cap
     )
-    _, ph = p_cap.wrap(W - 1.8 * inch, 3.0 * inch)
-    p_cap.drawOn(c, 0.85 * inch, H - 2.35 * inch - ph)
+    _, ph = p_cap.wrap(bw - 0.9 * inch, 2.8 * inch)
+    p_cap.drawOn(c, bx + 0.42 * inch, by + bh - 1.05 * inch - ph)
 
-    c.setStrokeColor(C_CYAN)
-    c.setLineWidth(2.5)
-    c.line(0.85 * inch, 2.25 * inch, 4.5 * inch, 2.25 * inch)
+    st_sub = ParagraphStyle("subv3", fontName=FONT_SANS, fontSize=15, leading=22, textColor=C_MUTED)
+    p_sub = Paragraph(
+        "Classificação Supervisionada de Curto Prazo (2h) e Redução de Dimensionalidade · Dataset: ada_snapshots_v1.csv (2.417 instâncias reais)",
+        st_sub
+    )
+    _, sh = p_sub.wrap(bw - 0.9 * inch, 1.0 * inch)
+    p_sub.drawOn(c, bx + 0.42 * inch, by + 0.48 * inch)
 
-    c.setFillColor(colors.white)
-    c.setFont("Helvetica-Bold", 17)
-    c.drawString(0.85 * inch, 1.72 * inch, "Autor: Wilson Estelito")
-    c.setFont("Helvetica", 14)
-    c.setFillColor(colors.HexColor("#CBD5E1"))
-    c.drawString(0.85 * inch, 1.32 * inch, "Dataset: ada_snapshots_v1.csv (2.417 instâncias reais · APIs Binance, BingX e Coinalyze)")
-    c.drawString(0.85 * inch, 0.96 * inch, "Modelos: Dummy · Regressão Logística · Random Forest · MLP  |  Redução: PCA + Algoritmo Genético")
+    c.setFillColor(C_NAVY)
+    c.setFont(FONT_SANS_B, 14)
+    c.drawString(0.55 * inch, 0.82 * inch, "Autor: Wilson Estelito")
+    c.setFillColor(C_MUTED)
+    c.setFont(FONT_SANS, 13.5)
+    c.drawRightString(W - 0.55 * inch, 0.82 * inch, "Recife, PE · Dezembro de 2026")
     c.showPage()
 
     # ==================================================================
-    # SLIDE 1 — APRESENTACAO (0:45)
+    # SLIDE 1 — APRESENTACAO (Estilo slide-02.jpg V3)
     # ==================================================================
     y_top = draw_header_footer(
-        c, "1 · Apresentação",
-        "Classificação direcional de 2h na ADA/USDT com protocolo sem vazamento", 1
+        c, "APRESENTAÇÃO",
+        "Random Forest e MLP+AG superam o baseline na direção de 2h da ADA/USDT", 1
+    )
+    draw_left_bar_card(
+        c, 0.55 * inch, 3.88 * inch, W - 1.1 * inch, y_top - 4.08 * inch,
+        tag="PERGUNTA-GUIA DO PROJETO",
+        body="Para prever o regime direcional de 2 horas da Cardano (ADA/USDT) sem vazamento temporal, qual modelo (<b>Regressão Logística</b>, <b>Random Forest</b> ou <b>MLP</b>) entrega o melhor <b>F1-macro</b>, com quais hiperparâmetros e qual o impacto de <b>PCA</b> versus <b>Algoritmo Genético</b>?",
+        bar_color=C_GREEN, tag_size=10.5, body_size=15.5
     )
 
-    draw_card(
-        c, 0.65 * inch, 4.15 * inch, 12.0 * inch, 1.65 * inch,
-        "O projeto em uma frase",
-        "Avaliar, sob validação temporal agrupada por dia, qual modelo supervisionado (<b>Regressão Logística</b>, <b>Random Forest</b> ou <b>MLP</b>) melhor prevê o regime direcional de 2 horas da Cardano (ADA/USDT), com quais hiperparâmetros e qual o impacto de <b>PCA</b> versus <b>Algoritmo Genético</b>.",
-        accent=C_CYAN
+    cw = (W - 1.1 * inch - 0.50 * inch) / 3.0
+    draw_top_bar_card(
+        c, 0.55 * inch, 0.82 * inch, cw, 2.75 * inch,
+        tag="PROBLEMA REAL", headline="Filtro em daytrade curto",
+        body="Classificar Baixa (&lt; -0,5%), Neutro e Alta (&gt; +0,5%) em t + 2h a partir de indicadores de mercado.",
+        bar_color=C_NAVY, tag_color=C_MUTED, headline_size=16, body_size=13.5
     )
-    draw_card(
-        c, 0.65 * inch, 1.15 * inch, 3.8 * inch, 2.65 * inch,
-        "Problema real",
-        "<b>Classificação (3 classes):</b><br/>Baixa (&lt; -0,5%), Neutro e Alta (&gt; +0,5%) em t + 2h.<br/><br/><b>Métrica principal:</b> F1-macro.",
-        accent=C_BLUE
+    draw_top_bar_card(
+        c, 0.55 * inch + cw + 0.25 * inch, 0.82 * inch, cw, 2.75 * inch,
+        tag="ABORDAGEM", headline="3 famílias + PCA / AG",
+        body="Regressão Logística, Random Forest e MLP comparadas com PCA e Algoritmo Genético (Nested CV).",
+        bar_color=C_NAVY, tag_color=C_MUTED, headline_size=16, body_size=13.5
     )
-    draw_card(
-        c, 4.75 * inch, 1.15 * inch, 3.8 * inch, 2.65 * inch,
-        "Dados reais (v1)",
-        "<b>2.417 snapshots</b> (30 min) coletados em 61 dias via APIs públicas.<br/><br/>101 colunas brutas de tendência, fluxo de ordens e volatilidade.",
-        accent=C_GREEN
-    )
-    draw_card(
-        c, 8.85 * inch, 1.15 * inch, 3.8 * inch, 2.65 * inch,
-        "Pergunta respondida",
-        "Qual modelo entregar, com quais hiperparâmetros, com ou sem redução (PCA/AG) — e se ele já pode operar capital real.",
-        accent=C_ORANGE
+    draw_top_bar_card(
+        c, 0.55 * inch + 2 * (cw + 0.25 * inch), 0.82 * inch, cw, 2.75 * inch,
+        tag="ENTREGA NO TESTE", headline="F1 = 0,381 (RF) / 0,375 (MLP+AG)",
+        body="Todos batem o Dummy (0,227); filtro Top 20% atinge F1 = 0,374, superando regras de RSI e CVD.",
+        bar_color=C_GREEN, tag_color=C_GREEN, headline_size=15.5, body_size=13.5
     )
     c.showPage()
 
     # ==================================================================
-    # SLIDE 2 — CONTEXTO E DATASET (1:30)
+    # SLIDE 2 — CONTEXTO E DATASET (Estilo slide-03.jpg V3)
     # ==================================================================
     y_top = draw_header_footer(
-        c, "2 · Contexto e Dataset",
-        "Base própria de 2.417 snapshots reais da ADA com alvo moderadamente desbalanceado", 2
+        c, "CONTEXTO E DATASET",
+        "Base própria de 2.417 snapshots reais da ADA com alvo em 3 classes (2h)", 2
     )
-    draw_bullets(c, [
-        "<b>Quem usa e para quê:</b> operador sistemático (Fazza V4) usando a probabilidade prevista como <b>filtro de veto</b> em daytrade curto (2h).",
-        "<b>Fonte citada:</b> coleta contínua via APIs públicas <b>Binance, BingX e Coinalyze</b> (out.–dez./2026), congelada em CSV público (Kaggle/GitHub).",
-        "<b>Dimensões e alvo:</b> 2.417 instâncias × 101 colunas (139 após OHE/indicadores); alvo <b>target_2h</b>: Neutro 46,1%, Baixa 28,9% e Alta 25,1%."
-    ], 0.55 * inch, y_top - 0.35 * inch, 5.2 * inch, font_size=15, gap=22)
+    lw = 3.95 * inch
+    gap_y = 0.20 * inch
+    ch = (y_top - 0.82 * inch - 0.15 * inch - 2 * gap_y) / 3.0
+    y_start = y_top - 0.15 * inch - ch
 
-    draw_image_fit(c, "F1_distribuicao_alvo.png", 6.0 * inch, 0.75 * inch, 6.8 * inch, y_top - 1.0 * inch)
+    draw_left_bar_card(
+        c, 0.55 * inch, y_start, lw, ch,
+        tag="USO REAL", body="Apoiar o operador (Fazza V4) como semáforo de veto em daytrade curto (2h).",
+        bar_color=C_GREEN, tag_size=10, body_size=13.5
+    )
+    draw_left_bar_card(
+        c, 0.55 * inch, y_start - ch - gap_y, lw, ch,
+        tag="FONTE (APIS PÚBLICAS)", body="Binance, BingX e Coinalyze (out.–dez./2026), congelado em CSV público no GitHub.",
+        bar_color=C_NAVY, tag_size=10, body_size=13.5
+    )
+    draw_left_bar_card(
+        c, 0.55 * inch, y_start - 2 * (ch + gap_y), lw, ch,
+        tag="DADOS E ALVO", body="2.417 instâncias (30 min); 101 colunas (139 pós-OHE); alvo: Neutro 46,1%, Baixa 28,9%, Alta 25,1%.",
+        bar_color=C_NAVY, tag_size=10, body_size=13.5
+    )
+
+    draw_image_box(c, "F1_distribuicao_alvo.png", 0.55 * inch + lw + 0.30 * inch, 0.80 * inch, W - 1.1 * inch - lw - 0.30 * inch, y_top - 0.95 * inch)
     c.showPage()
 
     # ==================================================================
-    # SLIDE 3 — ANALISE EXPLORATORIA (1:30)
+    # SLIDE 3 — ANALISE EXPLORATORIA (Estilo slide V3)
     # ==================================================================
     y_top = draw_header_footer(
-        c, "3 · Análise Exploratória (somente treino)",
-        "Queda de 50% do preço e 23 pares redundantes ditaram a estacionarização e o PCA", 3
+        c, "ANÁLISE EXPLORATÓRIA (SOMENTE TREINO)",
+        "Queda de 50% do preço e 23 pares colineares definiram escala relativa e PCA", 3
     )
-    draw_bullets(c, [
-        "<b>Achado 1 — Tendência de queda (~0,28 → ~0,14 USDT):</b> preços absolutos foram convertidos em <b>distâncias % a close_1h</b> para não memorizar a data.",
-        "<b>Achado 2 — Alta colinearidade:</b> 8 colunas constantes/nulas, 5 cópias exatas e <b>23 pares com |ρ| ≥ 0,80</b> (ex.: RSI Binance vs. BingX = 0,999).",
-        "<b>Achado 3 — Faltantes informativos:</b> ausência de zonas BSL (27%) e SSL (40%) preservada via <i>add_indicator=True</i>."
-    ], 0.55 * inch, y_top - 0.35 * inch, 5.0 * inch, font_size=14.5, gap=20)
+    lw = 4.35 * inch
+    ch = (y_top - 0.82 * inch - 0.15 * inch - 2 * gap_y) / 3.0
+    y_start = y_top - 0.15 * inch - ch
 
-    draw_image_fit(c, "F2a_correlacao.png", 5.8 * inch, 0.68 * inch, 7.0 * inch, y_top - 0.85 * inch)
+    draw_left_bar_card(
+        c, 0.55 * inch, y_start, lw, ch,
+        tag="ACHADO 1 · PREÇO ABSOLUTO", body="Queda contínua (~0,28 → ~0,14 USDT): níveis em USD viraram distâncias % a close_1h para não decorar a data.",
+        bar_color=C_GREEN, tag_size=10, body_size=12.8
+    )
+    draw_left_bar_card(
+        c, 0.55 * inch, y_start - ch - gap_y, lw, ch,
+        tag="ACHADO 2 · COLINEARIDADE", body="8 constantes/nulas, 5 cópias exatas e 23 pares com |ρ| ≥ 0,80 (RSI Binance vs. BingX = 0,999) motivam PCA e AG.",
+        bar_color=C_NAVY, tag_size=10, body_size=12.8
+    )
+    draw_left_bar_card(
+        c, 0.55 * inch, y_start - 2 * (ch + gap_y), lw, ch,
+        tag="ACHADO 3 · FALTANTES E EXTREMOS", body="Ausência de zonas BSL (27%) e SSL (40%) virou sinal via add_indicator=True; extremos limitados no treino.",
+        bar_color=C_NAVY, tag_size=10, body_size=12.8
+    )
+
+    draw_image_box(c, "F2a_correlacao.png", 0.55 * inch + lw + 0.30 * inch, 0.78 * inch, W - 1.1 * inch - lw - 0.30 * inch, y_top - 0.92 * inch)
     c.showPage()
 
     # ==================================================================
-    # SLIDE 4 — METODOLOGIA: PIPELINE (2:00)
+    # SLIDE 4 — METODOLOGIA: PIPELINE (Estilo slide-05.jpg V3)
     # ==================================================================
     y_top = draw_header_footer(
-        c, "4 · Metodologia · Pipeline sem Vazamento",
-        "Divisão agrupada por dia UTC com embargo de 2h evitou +5,4 p.p. de vazamento", 4
+        c, "METODOLOGIA · PIPELINE",
+        "Split por dia UTC + embargo de 2h evitou +5,4 p.p. de vazamento temporal", 4
     )
-    draw_image_fit(c, "F3_pipeline.png", 0.55 * inch, 2.55 * inch, 12.2 * inch, y_top - 2.75 * inch, border=False)
+    draw_image_box(c, "F3_pipeline.png", 0.55 * inch, 2.95 * inch, W - 1.1 * inch, y_top - 3.12 * inch)
 
-    draw_bullets(c, [
-        "<b>Divisão anti-vazamento:</b> 80/20 por dia UTC (48 dias treino / 13 dias teste) + <b>embargo de 2h</b> nas fronteiras (57 linhas removidas) e CV <i>StratifiedGroupKFold</i> (5 dobras, seed 42).",
-        "<b>Engenharia de atributos testada:</b> 9 derivados (hora cíclica, razão de book, spread DI, deltas 30m) tiveram Δ médio = -0,005 na CV → mantida a base estacionarizada (139 colunas).",
-        "<b>Tudo no Pipeline:</b> winsorização [0,5%; 99,5%], imputação mediana + indicador, One-Hot, <i>StandardScaler</i> e redução ajustados apenas no treino."
-    ], 0.55 * inch, 2.35 * inch, 12.2 * inch, font_size=13.5, gap=10)
+    bw4 = (W - 1.1 * inch - 0.30 * inch) / 2.0
+    draw_left_bar_card(
+        c, 0.55 * inch, 0.80 * inch, bw4, 1.92 * inch,
+        tag="DIVISÃO E PIPELINE SEM VAZAMENTO",
+        body="Split 80/20 por dia UTC (1.860 treino / 500 teste) com embargo de 2h nas fronteiras. CV StratifiedGroupKFold (5 dobras, seed 42) sobre todo o Pipeline.",
+        bar_color=C_NAVY, tag_size=10, body_size=13.2
+    )
+    draw_left_bar_card(
+        c, 0.55 * inch + bw4 + 0.30 * inch, 0.80 * inch, bw4, 1.92 * inch,
+        tag="ENGENHARIA DE ATRIBUTOS (9 NOVOS)",
+        body="Hora cíclica, razão de book, spread DI, candle e deltas de 30m geraram Δ médio = -0,005 na CV → mantida a base estacionarizada (139 colunas).",
+        bar_color=C_GREEN, tag_size=10, body_size=13.2
+    )
     c.showPage()
 
     # ==================================================================
-    # SLIDE 5 — METODOLOGIA: MODELOS E BUSCA (1:30)
+    # SLIDE 5 — METODOLOGIA: MODELOS E BUSCA (Estilo slide-06.jpg V3)
     # ==================================================================
     y_top = draw_header_footer(
-        c, "5 · Metodologia · Modelos e Busca de Hiperparâmetros",
-        "Três famílias dos editais comparadas sobre o Pipeline completo (F1-macro)", 5
+        c, "METODOLOGIA · MODELOS E BUSCA",
+        "Três famílias dos editais ajustadas por Grid e Random Search sobre o pipeline", 5
     )
 
-    # Tabela curta <= 5 linhas x 5 colunas (regra Secao 10)
     dados_t5 = [
-        ["Modelo", "Busca (CV 5-fold)", "Comb.", "Principais Hiperparâmetros", "Tempo"],
-        ["DummyClassifier", "Baseline obrigatório", "1", "strategy = most_frequent", "0,3 s"],
-        ["LogisticRegression", "GridSearchCV", "44", "C [1e-3..100], penalty {L1,L2}, class_weight", "101,7 s"],
-        ["RandomForest", "RandomizedSearchCV", "30", "n_est {200..800}, leaf {2..50}, max_feat, depth", "223,6 s"],
-        ["MLP (Projeto 1)", "RandomizedSearchCV", "30", "camadas {(32,)..(128,64)}, alpha, lr, tanh/relu", "58,0 s"],
+        ["Modelo (Família)", "Busca (CV 5-fold)", "Hiperparâmetros Ótimos", "Tempo", "F1-macro CV"],
+        ["Dummy (Baseline)", "Classe freq. (piso)", "strategy = most_frequent", "< 0,3 s", "0,206 ± 0,015"],
+        ["Regressão Logística", "GridSearch (44)", "C = 0,1; penalty = L1; balanced", "101,7 s", "0,396 ± 0,046"],
+        ["Random Forest (Árvores)", "RandomSearch (30)", "n = 200; feat = 0,2; leaf = 5", "223,6 s", "0,392 ± 0,037"],
+        ["MLP (Rede Neural P1)", "RandomSearch (30)", "camadas = (32,); tanh; α = 2,7e-4", "58,0 s", "0,389 ± 0,026"],
     ]
-    tbl = Table(dados_t5, colWidths=[2.3 * inch, 2.3 * inch, 0.9 * inch, 5.4 * inch, 1.2 * inch])
-    tbl.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), C_BLUE),
+    tbl5 = Table(dados_t5, colWidths=[2.95 * inch, 2.05 * inch, 3.60 * inch, 1.15 * inch, 2.48 * inch])
+    tbl5.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), C_NAVY),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 13),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, C_CARD]),
-        ("GRID", (0, 0), (-1, -1), 0.8, C_BORDER),
-        ("ALIGN", (2, 0), (2, -1), "CENTER"),
-        ("ALIGN", (4, 0), (4, -1), "CENTER"),
+        ("FONTNAME", (0, 0), (-1, 0), FONT_SANS_B),
+        ("FONTNAME", (0, 1), (-1, -1), FONT_SANS),
+        ("FONTNAME", (0, 2), (0, 4), FONT_SANS_B),
+        ("TEXTCOLOR", (0, 1), (-1, 1), C_MUTED),
+        ("TEXTCOLOR", (0, 2), (0, 2), C_GREEN),
+        ("TEXTCOLOR", (4, 2), (4, 2), C_GREEN),
+        ("FONTNAME", (4, 2), (4, 2), FONT_SANS_B),
+        ("FONTSIZE", (0, 0), (-1, -1), 13.5),
+        ("BACKGROUND", (0, 1), (-1, 1), C_WHITE),
+        ("BACKGROUND", (0, 2), (-1, 2), C_ROW_ALT),
+        ("BACKGROUND", (0, 3), (-1, 3), C_WHITE),
+        ("BACKGROUND", (0, 4), (-1, 4), C_ROW_ALT),
+        ("GRID", (0, 0), (-1, -1), 0.75, C_BORDER),
+        ("ALIGN", (3, 0), (4, -1), "CENTER"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 11),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 11),
+        ("TOPPADDING", (0, 0), (-1, -1), 13),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 13),
     ]))
-    tw, th = tbl.wrap(12.2 * inch, 3.8 * inch)
-    tbl.drawOn(c, 0.55 * inch, y_top - 0.45 * inch - th)
+    _, th5 = tbl5.wrap(W - 1.1 * inch, 4.2 * inch)
+    tbl5.drawOn(c, 0.55 * inch, y_top - 0.35 * inch - th5)
 
-    draw_bullets(c, [
-        "<b>Função única buscar():</b> otimiza o Pipeline inteiro com <i>scoring='f1_macro'</i>; nenhum hiperparâmetro ficou preso em borda após ampliar <i>min_samples_leaf</i>.",
-        "<b>Duas reduções avaliadas:</b> PCA obrigatório (95% = 49 comp. e 80% = 25 comp.) e <b>Algoritmo Genético</b> (Trilha B do P1, 5.000 av.) sob <b>Nested CV</b>."
-    ], 0.55 * inch, y_top - 0.85 * inch - th, 12.2 * inch, font_size=14.5, gap=14)
+    draw_left_bar_card(
+        c, 0.55 * inch, 0.85 * inch, W - 1.1 * inch, 1.38 * inch,
+        tag="CHECAGEM DE BORDAS E REDUÇÕES",
+        body="<b>Zero alertas de borda</b> após ampliar <i>min_samples_leaf</i> da Random Forest para [2, 50]. Reduções avaliadas: <b>PCA</b> (95% = 49 comp. e 80% = 25 comp.) e <b>Algoritmo Genético</b> (Trilha B do P1, 5.000 avaliações) sob <b>Nested CV</b>.",
+        bar_color=C_GREEN, tag_size=10, body_size=13.2
+    )
     c.showPage()
 
     # ==================================================================
-    # SLIDE 6 — RESULTADOS: AJUSTE (2:00)
+    # SLIDE 6 — RESULTADOS: AJUSTE (Estilo V3)
     # ==================================================================
     y_top = draw_header_footer(
-        c, "6 · Resultados · Ajuste de Hiperparâmetros",
-        "Ajuste elevou os três modelos acima do baseline, com pico claro em C = 0,1 (L1)", 6
+        c, "RESULTADOS · AJUSTE DE HIPERPARÂMETROS",
+        "Ajuste elevou os três modelos acima do baseline, com ótimo claro em C = 0,1", 6
     )
-    draw_image_fit(c, "F4_antes_depois_ajuste.png", 0.50 * inch, 2.05 * inch, 6.05 * inch, y_top - 2.30 * inch)
-    draw_image_fit(c, "F5_sensibilidade_hiperparametro.png", 6.75 * inch, 2.05 * inch, 6.05 * inch, y_top - 2.30 * inch)
+    fw6 = (W - 1.1 * inch - 0.28 * inch) / 2.0
+    draw_image_box(c, "F4_antes_depois_ajuste.png", 0.55 * inch, 2.35 * inch, fw6, y_top - 2.52 * inch)
+    draw_image_box(c, "F5_sensibilidade_hiperparametro.png", 0.55 * inch + fw6 + 0.28 * inch, 2.35 * inch, fw6, y_top - 2.52 * inch)
 
-    draw_bullets(c, [
-        "<b>Ganhos na CV:</b> LogReg +0,030 (0,396 ± 0,046 com L1 e balanced), MLP +0,027 (0,389 ± 0,026 com rede enxuta de 32 neurônios tanh) e RF +0,003 (0,392 ± 0,037).",
-        "<b>Curva F5:</b> C ≤ 0,01 gera subajuste; C = 0,1 atinge o máximo de validação; C &gt; 1 abre sobreajuste (treino → 0,55, validação cai para 0,37)."
-    ], 0.55 * inch, 1.82 * inch, 12.2 * inch, font_size=13.5, gap=10)
+    draw_left_bar_card(
+        c, 0.55 * inch, 0.78 * inch, fw6, 1.38 * inch,
+        tag="GANHOS NA VALIDAÇÃO (F4)",
+        body="LogReg +0,030 (0,396 ± 0,046 com L1), MLP +0,027 (0,389 ± 0,026, rede enxuta de 32 neurônios tanh) e RF +0,003 (0,392 ± 0,037).",
+        bar_color=C_GREEN, tag_size=10, body_size=12.5
+    )
+    draw_left_bar_card(
+        c, 0.55 * inch + fw6 + 0.28 * inch, 0.78 * inch, fw6, 1.38 * inch,
+        tag="VIÉS–VARIÂNCIA EM C (F5)",
+        body="C ≤ 0,01 subajusta; C = 0,1 maximiza a CV (0,396); acima de 1,0 o treino sobe a 0,55 e a validação cai para ~0,37.",
+        bar_color=C_NAVY, tag_size=10, body_size=12.5
+    )
     c.showPage()
 
     # ==================================================================
-    # SLIDE 7 — RESULTADOS: REDUCAO DE DIMENSIONALIDADE (2:00)
+    # SLIDE 7 — RESULTADOS: REDUCAO DE DIMENSIONALIDADE (Estilo V3)
     # ==================================================================
     y_top = draw_header_footer(
-        c, "7 · Resultados · Redução de Dimensionalidade (PCA e AG)",
-        "AG cortou 58% dos atributos e acelerou LogReg em 4× e MLP em 2×; PCA prejudicou RF", 7
+        c, "RESULTADOS · REDUÇÃO DE DIMENSIONALIDADE",
+        "AG cortou 58% dos atributos e acelerou LogReg em 4× e MLP em 2×; PCA piorou RF", 7
     )
-    draw_image_fit(c, "F6_pca_variancia.png", 0.50 * inch, 2.05 * inch, 5.45 * inch, y_top - 2.30 * inch)
-    draw_image_fit(c, "F8_com_sem_reducao.png", 6.15 * inch, 2.05 * inch, 6.65 * inch, y_top - 2.30 * inch)
+    draw_image_box(c, "F6_pca_variancia.png", 0.55 * inch, 2.35 * inch, 5.45 * inch, y_top - 2.52 * inch)
+    draw_image_box(c, "F8_com_sem_reducao.png", 6.25 * inch, 2.35 * inch, W - 0.55 * inch - 6.25 * inch, y_top - 2.52 * inch)
 
-    draw_bullets(c, [
-        "<b>PCA (49 e 25 comp.):</b> manteve LogReg na CV (0,395 ± 0,021), mas derrubou a Random Forest no teste (0,381 → 0,321) ao rotacionar os eixos originais.",
-        "<b>Algoritmo Genético (Nested CV, 59 atrib.):</b> liderou a CV na LogReg (0,398 ± 0,021, 4× mais rápida) e impulsionou a <b>MLP no teste (0,349 → 0,375; Brier 0,647)</b>."
-    ], 0.55 * inch, 1.82 * inch, 12.2 * inch, font_size=13.5, gap=10)
+    draw_left_bar_card(
+        c, 0.55 * inch, 0.78 * inch, 5.45 * inch, 1.38 * inch,
+        tag="PCA (49 E 25 COMPONENTES)",
+        body="Manteve LogReg na CV (0,395 ± 0,021), mas derrubou RF no teste (0,381 → 0,321) ao misturar eixos originais.",
+        bar_color=C_NAVY, tag_size=10, body_size=12.5
+    )
+    draw_left_bar_card(
+        c, 6.25 * inch, 0.78 * inch, W - 0.55 * inch - 6.25 * inch, 1.38 * inch,
+        tag="ALGORITMO GENÉTICO (NESTED CV · 59 ATRIB.)",
+        body="Liderou a CV na LogReg (0,398 ± 0,021; 4× mais rápida) e fez a MLP saltar no teste (0,349 → 0,375; Brier 0,647).",
+        bar_color=C_GREEN, tag_size=10, body_size=12.5
+    )
     c.showPage()
 
     # ==================================================================
-    # SLIDE 8 — RESULTADOS: COMPARACAO FINAL NO TESTE (2:00)
+    # SLIDE 8 — RESULTADOS: AVALIACAO FINAL NO TESTE (Estilo slide-09.jpg V3)
     # ==================================================================
     y_top = draw_header_footer(
-        c, "8 · Resultados · Avaliação Única no Teste (n = 500)",
-        "RF liderou no teste (0,381) e MLP+AG teve melhor calibração; filtro Top 20% bateu RSI", 8
+        c, "RESULTADOS · AVALIAÇÃO FINAL NO TESTE (N = 500)",
+        "Random Forest entrega F1 = 0,381 (AUC 0,557) e MLP+AG tem melhor calibração", 8
     )
 
-    # Tabela T1 resumida <= 5 linhas x 5 colunas
     dados_t8 = [
-        ["Configuração (Teste)", "Atrib.", "F1 CV", "F1 Teste", "AUC / Brier"],
-        ["Baseline Dummy", "139", "0,206 ± 0,015", "0,227", "0,500 / 0,964"],
-        ["LogReg + AG ★ (CV)", "59", "0,398 ± 0,021", "0,335", "0,548 / 0,685"],
+        ["Configuração no Teste", "Atrib.", "F1 CV (5-fold)", "F1 Teste", "AUC / Brier"],
+        ["Dummy (Baseline)", "139", "0,206 ± 0,015", "0,227", "0,500 / 0,964"],
+        ["LogReg + AG ★ (Escolhida CV)", "59", "0,398 ± 0,021", "0,335", "0,548 / 0,685"],
         ["MLP + AG", "59", "0,377 ± 0,035", "0,375", "0,543 / 0,647"],
-        ["RandomForest ajust.", "139", "0,392 ± 0,037", "0,381", "0,557 / 0,661"],
+        ["Random Forest ajustada", "139", "0,392 ± 0,037", "0,381", "0,557 / 0,661"],
     ]
-    tbl8 = Table(dados_t8, colWidths=[2.35 * inch, 0.75 * inch, 1.45 * inch, 0.95 * inch, 1.35 * inch])
+    tbl8 = Table(dados_t8, colWidths=[3.45 * inch, 1.05 * inch, 2.55 * inch, 1.65 * inch, 3.53 * inch])
     tbl8.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), C_BLUE),
+        ("BACKGROUND", (0, 0), (-1, 0), C_NAVY),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 11.5),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, C_CARD]),
-        ("BACKGROUND", (0, 4), (-1, 4), colors.HexColor("#DCFCE7")),
-        ("FONTNAME", (0, 4), (-1, 4), "Helvetica-Bold"),
-        ("GRID", (0, 0), (-1, -1), 0.8, C_BORDER),
+        ("FONTNAME", (0, 0), (-1, 0), FONT_SANS_B),
+        ("FONTNAME", (0, 1), (-1, -1), FONT_SANS),
+        ("TEXTCOLOR", (0, 1), (-1, 1), C_MUTED),
+        ("FONTNAME", (0, 4), (-1, 4), FONT_SANS_B),
+        ("TEXTCOLOR", (0, 4), (-1, 4), C_GREEN),
+        ("FONTSIZE", (0, 0), (-1, -1), 12.5),
+        ("BACKGROUND", (0, 1), (-1, 1), C_WHITE),
+        ("BACKGROUND", (0, 2), (-1, 2), C_ROW_ALT),
+        ("BACKGROUND", (0, 3), (-1, 3), C_WHITE),
+        ("BACKGROUND", (0, 4), (-1, 4), C_ROW_ALT),
+        ("GRID", (0, 0), (-1, -1), 0.75, C_BORDER),
         ("ALIGN", (1, 0), (-1, -1), "CENTER"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 9),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]))
-    tw8, th8 = tbl8.wrap(7.0 * inch, 3.2 * inch)
-    tbl8.drawOn(c, 0.55 * inch, y_top - 0.35 * inch - th8)
+    _, th8 = tbl8.wrap(W - 1.1 * inch, 2.4 * inch)
+    tbl8.drawOn(c, 0.55 * inch, y_top - 0.18 * inch - th8)
 
-    draw_bullets(c, [
-        "<b>Erros (F9):</b> modelo escolhido pela CV capta 47,5% das Altas, mas confunde 35,7% das Baixas com Alta.",
-        "<b>Filtro operacional:</b> restringir ao <b>Top 20% de confiança</b> elevou o F1 de 0,335 → <b>0,374</b> (superando RSI 0,352 e CVD 0,331)."
-    ], 0.55 * inch, y_top - 0.65 * inch - th8, 6.85 * inch, font_size=13.5, gap=14)
+    y_bot_area = 0.78 * inch
+    h_bot = y_top - 0.34 * inch - th8 - y_bot_area
+    draw_image_box(c, "F9_erros_modelo_escolhido.png", 0.55 * inch, y_bot_area, 4.25 * inch, h_bot)
+    draw_image_box(c, "F11_calibracao_e_filtro.png", 4.98 * inch, y_bot_area, 4.25 * inch, h_bot)
 
-    draw_image_fit(c, "F9_erros_modelo_escolhido.png", 7.65 * inch, 0.72 * inch, 5.15 * inch, y_top - 0.95 * inch)
+    draw_left_bar_card(
+        c, 9.40 * inch, y_bot_area, W - 0.55 * inch - 9.40 * inch, h_bot,
+        tag="ESCOLHA, ERROS E FILTRO",
+        body="<b>CV vs. Teste:</b> LogReg+AG venceu na CV (0,398), mas RF (0,381) e MLP+AG (0,375; Brier 0,647) foram melhores no teste.<br/><br/><b>Erros (F9):</b> capta 47,5% das Altas, mas confunde 35,7% das Baixas.<br/><br/><b>Uso prático (F11):</b> Top 20% sobe F1 para <b>0,374</b> (supera RSI 0,352).",
+        bar_color=C_GREEN, tag_size=9.5, body_size=11.5
+    )
     c.showPage()
 
     # ==================================================================
-    # SLIDE 9 — CONCLUSAO (1:15)
+    # SLIDE 9 — CONCLUSAO (Estilo slide-10.jpg V3)
     # ==================================================================
     y_top = draw_header_footer(
-        c, "9 · Conclusão",
-        "Sinal real existe, mas 61 dias em regime único limitam o uso a filtro em modo sombra", 9
+        c, "CONCLUSÃO",
+        "Sinal real existe, mas 61 dias em regime único limitam o uso a filtro auxiliar", 9
+    )
+    lw9 = 6.75 * inch
+    rw9 = W - 1.1 * inch - lw9 - 0.30 * inch
+    rx9 = 0.55 * inch + lw9 + 0.30 * inch
+
+    g9 = 0.18 * inch
+    h9_l = (y_top - 0.80 * inch - 0.15 * inch - 2 * g9) / 3.0
+    y9_l = y_top - 0.15 * inch - h9_l
+
+    draw_left_bar_card(
+        c, 0.55 * inch, y9_l, lw9, h9_l,
+        tag="APRENDIZADO 1 · PROTOCOLO E VAZAMENTO",
+        body="Embaralhar snapshots de 30 min infla o F1 em +5,4 p.p. (0,453 vs. 0,398); o Nested CV impediu viés de seleção no Algoritmo Genético.",
+        bar_color=C_GREEN, tag_size=10, body_size=13.5
+    )
+    draw_left_bar_card(
+        c, 0.55 * inch, y9_l - h9_l - g9, lw9, h9_l,
+        tag="APRENDIZADO 2 · MODELOS E REDUÇÃO",
+        body="Random Forest ajustada (0,381) e MLP enxuta de 32 neurônios + AG (0,375; Brier 0,647; treino 2× mais rápido) lideraram no conjunto de teste.",
+        bar_color=C_GREEN, tag_size=10, body_size=13.5
+    )
+    draw_left_bar_card(
+        c, 0.55 * inch, y9_l - 2 * (h9_l + g9), lw9, h9_l,
+        tag="APRENDIZADO 3 · TRIAGEM DO PAINEL",
+        body="Volume Profile (VAL/VAH/POC), EMA 200 e RSI 4h dominaram a importância; auditoria expôs coletores travados (Fear & Greed e Fibonacci).",
+        bar_color=C_GREEN, tag_size=10, body_size=13.5
     )
 
-    draw_card(
-        c, 0.55 * inch, 1.05 * inch, 4.0 * inch, y_top - 1.35 * inch,
-        "3 Aprendizados Principais",
-        "<b>1. Protocolo importa:</b> embaralhar 30 min infla F1 em +5,4 p.p. (0,453 vs. 0,398); Nested CV evitou viés do AG.<br/><br/>"
-        "<b>2. Modelos simples/compactos vencem:</b> RF ajustada (0,381) e MLP de 32 neurônios + AG (0,375; Brier 0,647) lideraram no teste.<br/><br/>"
-        "<b>3. Valor imediato:</b> triagem revelou Volume Profile, EMA 200 e RSI 4h no topo e expôs 2 coletores travados.",
-        accent=C_BLUE
+    h9_r = (y_top - 0.80 * inch - 0.15 * inch - g9) / 2.0
+    y9_r = y_top - 0.15 * inch - h9_r
+
+    draw_top_bar_card(
+        c, rx9, y9_r, rw9, h9_r,
+        tag="LIMITAÇÃO PRINCIPAL", headline="Deriva de regime (concept drift)",
+        body="Os 61 dias cobrem apenas queda contínua (-50%). No split cronológico puro (80% passado → 20% futuro), o F1 caiu para <b>0,259</b>. Não opera capital real sozinho.",
+        bar_color=C_NAVY, tag_color=C_MUTED, headline_size=16, body_size=13
     )
-    draw_card(
-        c, 4.75 * inch, 1.05 * inch, 3.9 * inch, y_top - 1.35 * inch,
-        "Principal Limitação",
-        "<b>Deriva de regime (concept drift):</b><br/><br/>A base cobre apenas <b>61 dias</b> de queda contínua (-50%). No split cronológico puro (80% passado → 20% futuro), o F1 caiu para <b>0,259</b>.<br/><br/>Não está pronto para operar capital real sozinho.",
-        accent=C_ORANGE
-    )
-    draw_card(
-        c, 8.85 * inch, 1.05 * inch, 3.95 * inch, y_top - 1.35 * inch,
-        "Próximos Passos",
-        "<b>1. Modo sombra:</b> rodar RF + MLP/AG como semáforo de veto apenas no Top 20% de confiança.<br/><br/>"
-        "<b>2. Mais regimes:</b> acumular 6–12 meses com retreinamento deslizante.<br/><br/>"
-        "<b>3. Novo alvo:</b> detector de expansão de volatilidade (|ret| &gt; 1%) e <i>Triple Barrier</i> 2:1.",
-        accent=C_GREEN
+    draw_top_bar_card(
+        c, rx9, y9_r - h9_r - g9, rw9, h9_r,
+        tag="PRÓXIMO PASSO", headline="Modo sombra, +dados e novo alvo",
+        body="Rodar em modo sombra no Top 20% de confiança, acumular 6–12 meses e testar detector de expansão de volatilidade (|ret| &gt; 1%) e <i>Triple Barrier</i> 2:1.",
+        bar_color=C_GREEN, tag_color=C_GREEN, headline_size=16, body_size=13
     )
     c.showPage()
 
     # ==================================================================
-    # SLIDE FINAL (0:00)
+    # SLIDE FINAL (Estilo slide-11.jpg V3 com QR Code)
     # ==================================================================
-    c.setFillColor(C_NAVY)
+    c.setFillColor(C_BG)
     c.rect(0, 0, W, H, stroke=0, fill=1)
-    c.setFillColor(C_CYAN)
-    c.rect(0, 0, 0.28 * inch, H, stroke=0, fill=1)
 
-    c.setFillColor(colors.white)
-    c.setFont("Helvetica-Bold", 36)
-    c.drawCentredString(W / 2, H * 0.62, "Obrigado!")
+    draw_tag_spaced(c, 0.55 * inch, H - 0.72 * inch, "PROJETO 2 · INTELIGÊNCIA ARTIFICIAL · POLI/UPE", C_GREEN, 11.5)
 
-    c.setFont("Helvetica", 18)
-    c.setFillColor(colors.HexColor("#7DD3FC"))
-    c.drawCentredString(W / 2, H * 0.51, "Perguntas e discussão")
+    # Cartao Obrigado
+    bx1, by1, bw1, bh1 = 0.55 * inch, 4.10 * inch, W - 1.1 * inch, 2.25 * inch
+    c.setFillColor(C_WHITE)
+    c.setStrokeColor(C_BORDER)
+    c.rect(bx1, by1, bw1, bh1, stroke=1, fill=1)
+    c.setFillColor(C_GREEN)
+    c.rect(bx1, by1, 0.12 * inch, bh1, stroke=0, fill=1)
 
-    c.setStrokeColor(C_CYAN)
-    c.setLineWidth(2.0)
-    c.line(W * 0.30, H * 0.44, W * 0.70, H * 0.44)
+    c.setFillColor(C_NAVY)
+    c.setFont(FONT_SERIF_B, 38)
+    c.drawString(bx1 + 0.42 * inch, by1 + bh1 - 0.95 * inch, "Obrigado!")
+    c.setFillColor(C_MUTED)
+    c.setFont(FONT_SANS, 18)
+    c.drawString(bx1 + 0.42 * inch, by1 + 0.55 * inch, "Código e Resultados Reproduzíveis (RODAR_BUSCAS = False)")
 
-    c.setFillColor(colors.white)
-    c.setFont("Helvetica-Bold", 15)
-    c.drawCentredString(W / 2, H * 0.34, "Wilson Estelito · Engenharia de Controle e Automação · POLI/UPE")
-    c.setFont("Helvetica", 13.5)
-    c.setFillColor(colors.HexColor("#CBD5E1"))
-    c.drawCentredString(W / 2, H * 0.26, "Colab (RODAR_BUSCAS = False): colab.research.google.com/github/wilsoneng/disciplina-ia-projeto2-ada/blob/main/P2_ADA.ipynb")
-    c.drawCentredString(W / 2, H * 0.20, "Repositório e Dataset (v1): https://github.com/wilsoneng/disciplina-ia-projeto2-ada")
+    # Cartao Links + QR Code
+    bx2, by2, bw2, bh2 = 0.55 * inch, 1.48 * inch, W - 1.1 * inch, 2.32 * inch
+    c.setFillColor(C_WHITE)
+    c.setStrokeColor(C_BORDER)
+    c.rect(bx2, by2, bw2, bh2, stroke=1, fill=1)
+
+    draw_tag_spaced(c, bx2 + 0.35 * inch, by2 + bh2 - 0.45 * inch, "NOTEBOOK NO GOOGLE COLAB (LINK PÚBLICO)", C_GREEN, 10.5)
+    c.setFillColor(C_NAVY)
+    c.setFont(FONT_SANS, 12.5)
+    c.drawString(bx2 + 0.35 * inch, by2 + bh2 - 0.80 * inch, URL_COLAB)
+
+    c.setFillColor(C_MUTED)
+    c.setFont(FONT_SANS, 13.5)
+    c.drawString(bx2 + 0.35 * inch, by2 + 0.65 * inch, f"REPOSITÓRIO GITHUB (DATASET V1 E CSVS):  {URL_REPO}")
+
+    # QR Code a direita
+    qr_size = 1.62 * inch
+    qr_x = bx2 + bw2 - qr_size - 0.42 * inch
+    qr_y = by2 + 0.48 * inch
+    c.drawImage(QR_TMP, qr_x, qr_y, width=qr_size, height=qr_size)
+    c.setFillColor(C_MUTED)
+    c.setFont(FONT_SANS_B, 9.5)
+    c.drawCentredString(qr_x + qr_size / 2, by2 + 0.24 * inch, "Escaneie para abrir o Colab")
+
+    # Rodape final
+    c.setFillColor(C_NAVY)
+    c.setFont(FONT_SANS_B, 14)
+    c.drawString(0.55 * inch, 0.72 * inch, "Autor: Wilson Estelito")
+    c.setFillColor(C_MUTED)
+    c.setFont(FONT_SANS, 13.5)
+    c.drawRightString(W - 0.55 * inch, 0.72 * inch, "Prof. Emmanuel Andrade · 2026.2")
     c.showPage()
 
     c.save()
-    print("Apresentacao PDF gerada com sucesso:", OUT_PDF)
+    if os.path.exists(QR_TMP):
+        os.remove(QR_TMP)
+    print("Apresentacao PDF no padrao V3 gerada com sucesso:", OUT_PDF)
 
 
 if __name__ == "__main__":
