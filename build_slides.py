@@ -6,6 +6,7 @@ Saida: P2_Estelito_ADA_slides.pdf
 
 import os
 import qrcode
+import pandas as pd
 from reportlab.lib.units import inch
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
@@ -50,6 +51,8 @@ C_TEXT = colors.HexColor("#1E293B")
 C_MUTED = colors.HexColor("#475569")
 C_BORDER = colors.HexColor("#CBD5E1")
 C_ROW_ALT = colors.HexColor("#F8FAFC")
+C_RED = colors.HexColor("#D55E00")
+C_GRID = colors.HexColor("#EEF2F6")
 
 
 def draw_tag_spaced(c, x, y, text, color=C_GREEN, size=10.5):
@@ -76,7 +79,7 @@ def draw_header_footer(c, tag_secao, titulo, num_slide=None):
     # Rodape limpo estilo V3
     c.setFillColor(C_MUTED)
     c.setFont(FONT_SANS, 10.5)
-    c.drawString(0.55 * inch, 0.28 * inch, "Projeto 2 · Inteligência Artificial · POLI/UPE")
+    c.drawString(0.55 * inch, 0.28 * inch, "Projeto ML Ada Cardano · Inteligência Artificial · POLI/UPE")
     if num_slide is not None:
         c.setFont(FONT_SANS_B, 11)
         c.setFillColor(C_NAVY)
@@ -170,10 +173,10 @@ def build_slides():
     img_qr.save(QR_TMP)
 
     c = canvas.Canvas(OUT_PDF, pagesize=(W, H))
-    c.setTitle("Projeto 2 - IA - Classificacao Direcional ADA/USDT")
+    c.setTitle("Projeto ML Ada Cardano - IA - Classificacao Direcional ADA/USDT")
 
     # ==================================================================
-    # CAPA (Estilo slide-01.jpg V3)
+    # CAPA (Estilo V3 + Velas Reais ADA/USDT)
     # ==================================================================
     c.setFillColor(C_BG)
     c.rect(0, 0, W, H, stroke=0, fill=1)
@@ -189,25 +192,84 @@ def build_slides():
     c.setFillColor(C_GREEN)
     c.rect(bx, by, 0.12 * inch, bh, stroke=0, fill=1)
 
-    c.setFillColor(C_MUTED)
-    c.setFont(FONT_SANS_B, 13)
-    c.drawString(bx + 0.42 * inch, by + bh - 0.62 * inch, "Inteligência Artificial · Prof. Emmanuel Andrade · Projeto 2 (2026.2)")
+    # Painel de velas reais da ADA a direita dentro da caixa
+    gx, gy, gw, gh = bx + bw - 4.05 * inch, by + 0.35 * inch, 3.70 * inch, bh - 0.70 * inch
+    c.setFillColor(colors.HexColor("#FBFDFF"))
+    c.setStrokeColor(colors.HexColor("#E2E8F0"))
+    c.setLineWidth(0.8)
+    c.rect(gx, gy, gw, gh, stroke=1, fill=1)
 
-    st_cap = ParagraphStyle("capv3", fontName=FONT_SERIF_B, fontSize=32, leading=40, textColor=C_NAVY)
+    c.setStrokeColor(C_GRID)
+    c.setLineWidth(0.6)
+    for k in range(1, 5):
+        yy = gy + k * (gh / 5.0)
+        c.line(gx, yy, gx + gw, yy)
+    for k in range(1, 6):
+        xx = gx + k * (gw / 6.0)
+        c.line(xx, gy, xx, gy + gh)
+
+    c.setFillColor(C_MUTED)
+    c.setFont(FONT_SANS_B, 8.5)
+    c.drawString(gx + 0.16 * inch, gy + gh - 0.24 * inch, "ADA/USDT · 1H (SÉRIE REAL)", charSpace=1.0)
+
+    df_cap = pd.read_csv(os.path.join(BASE_DIR, "data", "ada_snapshots_v1.csv")).dropna(
+        subset=["open_1h", "high_1h", "low_1h", "close_1h"]
+    ).tail(26).reset_index(drop=True)
+    p_min = float(df_cap["low_1h"].min()) * 0.996
+    p_max = float(df_cap["high_1h"].max()) * 1.004
+    pad_x = 0.18 * inch
+    pad_y_bot, pad_y_top = 0.25 * inch, 0.42 * inch
+    plot_w = gw - 2 * pad_x
+    plot_h = gh - pad_y_bot - pad_y_top
+    step = plot_w / len(df_cap)
+    cw_bar = step * 0.58
+
+    def py_cap(val):
+        return gy + pad_y_bot + (val - p_min) / (p_max - p_min) * plot_h
+
+    ema_pts = []
+    for idx_r, row_r in df_cap.iterrows():
+        cx = gx + pad_x + (idx_r + 0.5) * step
+        o, h, l, cl = float(row_r["open_1h"]), float(row_r["high_1h"]), float(row_r["low_1h"]), float(row_r["close_1h"])
+        cor_v = C_GREEN if cl >= o else C_RED
+        c.setStrokeColor(cor_v)
+        c.setFillColor(cor_v)
+        c.setLineWidth(1.3)
+        c.line(cx, py_cap(l), cx, py_cap(h))
+        y_bot_c = min(py_cap(o), py_cap(cl))
+        y_top_c = max(py_cap(o), py_cap(cl))
+        c.rect(cx - cw_bar / 2.0, y_bot_c, cw_bar, max(2.0, y_top_c - y_bot_c), stroke=0, fill=1)
+        ema_pts.append((cx, py_cap(float(row_r["ema9_1h"])) if pd.notna(row_r["ema9_1h"]) else py_cap(cl)))
+
+    c.setStrokeColor(C_NAVY)
+    c.setLineWidth(1.6)
+    p_path = c.beginPath()
+    p_path.moveTo(ema_pts[0][0], ema_pts[0][1])
+    for xpt, ypt in ema_pts[1:]:
+        p_path.lineTo(xpt, ypt)
+    c.drawPath(p_path, stroke=1, fill=0)
+
+    # Textos a esquerda com respiro confortavel do painel
+    text_w = bw - 4.75 * inch
+    c.setFillColor(C_MUTED)
+    c.setFont(FONT_SANS_B, 12.5)
+    c.drawString(bx + 0.40 * inch, by + bh - 0.58 * inch, "Inteligência Artificial · Prof. Emmanuel Andrade · Projeto ML Ada Cardano (2026.2)")
+
+    st_cap = ParagraphStyle("capv3", fontName=FONT_SERIF_B, fontSize=26.5, leading=33.5, textColor=C_NAVY)
     p_cap = Paragraph(
         "Comparação de Modelos Supervisionados, PCA e Algoritmo Genético na Classificação Direcional da Cardano (ADA/USDT)",
         st_cap
     )
-    _, ph = p_cap.wrap(bw - 0.9 * inch, 2.8 * inch)
-    p_cap.drawOn(c, bx + 0.42 * inch, by + bh - 1.05 * inch - ph)
+    _, ph = p_cap.wrap(text_w, 2.8 * inch)
+    p_cap.drawOn(c, bx + 0.40 * inch, by + bh - 1.05 * inch - ph)
 
-    st_sub = ParagraphStyle("subv3", fontName=FONT_SANS, fontSize=15, leading=22, textColor=C_MUTED)
+    st_sub = ParagraphStyle("subv3", fontName=FONT_SANS, fontSize=13, leading=19, textColor=C_MUTED)
     p_sub = Paragraph(
         "Classificação Supervisionada de Curto Prazo (2h) e Redução de Dimensionalidade · Dataset: ada_snapshots_v1.csv (2.417 instâncias reais)",
         st_sub
     )
-    _, sh = p_sub.wrap(bw - 0.9 * inch, 1.0 * inch)
-    p_sub.drawOn(c, bx + 0.42 * inch, by + 0.48 * inch)
+    _, sh = p_sub.wrap(text_w, 1.0 * inch)
+    p_sub.drawOn(c, bx + 0.40 * inch, by + 0.46 * inch)
 
     c.setFillColor(C_NAVY)
     c.setFont(FONT_SANS_B, 14)
@@ -542,7 +604,7 @@ def build_slides():
     c.setFillColor(C_BG)
     c.rect(0, 0, W, H, stroke=0, fill=1)
 
-    draw_tag_spaced(c, 0.55 * inch, H - 0.72 * inch, "PROJETO 2 · INTELIGÊNCIA ARTIFICIAL · POLI/UPE", C_GREEN, 11.5)
+    draw_tag_spaced(c, 0.55 * inch, H - 0.72 * inch, "PROJETO ML ADA CARDANO · INTELIGÊNCIA ARTIFICIAL · POLI/UPE", C_GREEN, 11.5)
 
     # Cartao Obrigado
     bx1, by1, bw1, bh1 = 0.55 * inch, 4.10 * inch, W - 1.1 * inch, 2.25 * inch
